@@ -89,15 +89,21 @@ async function systemStage(tx: Tx, deal: { id: string; stage: Stage; pipeline: s
   if (rule) await tx.insert(tasks).values({ dealId: deal.id, title: rule.title, dueDate: nzDaysFromToday(rule.dueInDays), status: "not_started" });
 }
 
-async function emailAdmins(tx: Tx, subject: string, text: string, html: string) {
+// What this event emailed, sent back so Osseus's list of every email has it (Platform → Emails)
+export type SentNote = { template: "gp_ack" | "gp_lead"; to: string; subject: string; ok: boolean };
+
+async function emailAdmins(tx: Tx, subject: string, text: string, html: string, notes?: SentNote[]) {
   const admins = await tx.select({ email: users.email }).from(users).where(and(eq(users.role, "admin"), isNull(users.deletedAt)));
   let sent = 0;
   for (const a of admins) {
+    let ok = false;
     try {
-      if (await sendGmail({ to: a.email, subject, bodyText: text, bodyHtml: wrapEmailHtml(html) })) sent++;
+      ok = !!(await sendGmail({ to: a.email, subject, bodyText: text, bodyHtml: wrapEmailHtml(html) }));
     } catch (err) {
       console.error("Osseus link email failed", err);
     }
+    if (ok) sent++;
+    notes?.push({ template: "gp_lead", to: a.email, subject, ok });
   }
   return sent;
 }
@@ -153,11 +159,13 @@ export async function handleEvent(e: OsseusEvent): Promise<Record<string, unknow
   // Leads: the emails go after the commit, so a slow or failing Gmail never undoes the deal
   if (e.type === "walkthrough.requested" || e.type === "website.enquiry") {
     const after: (() => Promise<unknown>)[] = [];
-    const result = await withAdminScope(`Osseus link: ${e.type}`, (tx) => intake(tx, leadOf(e), after));
+    const emails: SentNote[] = [];
+    const result = await withAdminScope(`Osseus link: ${e.type}`, (tx) => intake(tx, leadOf(e), after, emails));
     for (const send of after) await send().catch((err) => console.error("Osseus link email failed", err));
-    return result;
+    return { ...result, emails };
   }
-  return withAdminScope(`Osseus link: ${e.type}`, async (tx) => {
+  const emails: SentNote[] = [];
+  const answer: Record<string, unknown> = await withAdminScope(`Osseus link: ${e.type}`, async (tx) => {
     const [deal] = await tx
       .select({ id: deals.id, stage: deals.stage, pipeline: deals.pipeline, companyName: companies.name })
       .from(deals).innerJoin(companies, eq(companies.id, deals.companyId))
@@ -194,10 +202,11 @@ export async function handleEvent(e: OsseusEvent): Promise<Record<string, unknow
     if (e.first) {
       const link = `${appUrl()}/deals/${deal.id}`;
       await emailAdmins(tx, `${deal.companyName} opened their demo`, `${deal.companyName} just opened their Osseus demo for the first time. Deal: ${link}`,
-        `<p><strong>${esc(deal.companyName)}</strong> just opened their Osseus demo for the first time.</p><p><a href="${esc(link)}">Open the deal in GrayPortal</a></p>`);
+        `<p><strong>${esc(deal.companyName)}</strong> just opened their Osseus demo for the first time.</p><p><a href="${esc(link)}">Open the deal in GrayPortal</a></p>`, emails);
     }
     return { ok: true };
   });
+  return emails.length ? { ...answer, emails } : answer;
 }
 
 // ─── Leads ──────────────────────────────────────────────────────────────────
@@ -257,7 +266,7 @@ export function greetingName(name: string): string {
 // Still being worked: everything in the Software pipeline but Live, Lost and Dormant
 const OPEN_SOFTWARE: Stage[] = PIPELINES.software.flow.filter((s) => !PIPELINES.software.closed.includes(s));
 
-async function intake(tx: Tx, lead: Lead, after: (() => Promise<unknown>)[]): Promise<Record<string, unknown>> {
+async function intake(tx: Tx, lead: Lead, after: (() => Promise<unknown>)[], emails: SentNote[]): Promise<Record<string, unknown>> {
   const email = lead.email.toLowerCase();
   // One at a time per person, so a retry racing the first try can't make two deals
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`osseus-lead:${email}`}))`);
@@ -333,7 +342,7 @@ async function intake(tx: Tx, lead: Lead, after: (() => Promise<unknown>)[]): Pr
   const added = what === "add to open deal" ? "Added to their open deal." : "";
   after.push(() => withAdminScope("Osseus link: lead alert", (t) => emailAdmins(t, `${lead.alertTitle}: ${companyName}`,
     `${who}. ${lead.story} Email ${lead.email}${lead.phone ? `, phone ${lead.phone}` : ""}.${lead.message ? ` They wrote: ${lead.message}` : ""} ${added} Deal: ${link}`,
-    `<p><strong>${esc(who)}</strong>. ${esc(lead.story)}</p><p>Email ${esc(lead.email)}${lead.phone ? `, phone ${esc(lead.phone)}` : ""}</p>${lead.message ? `<p>They wrote: ${esc(lead.message)}</p>` : ""}${added ? `<p>${added}</p>` : ""}<p><a href="${esc(link)}">Open the deal in GrayPortal</a></p>`)));
+    `<p><strong>${esc(who)}</strong>. ${esc(lead.story)}</p><p>Email ${esc(lead.email)}${lead.phone ? `, phone ${esc(lead.phone)}` : ""}</p>${lead.message ? `<p>They wrote: ${esc(lead.message)}</p>` : ""}${added ? `<p>${added}</p>` : ""}<p><a href="${esc(link)}">Open the deal in GrayPortal</a></p>`, emails)));
 
   if (lead.acknowledge) {
     // At most one a day per address, so the form can't be used to fill someone's inbox
@@ -342,7 +351,10 @@ async function intake(tx: Tx, lead: Lead, after: (() => Promise<unknown>)[]): Pr
       .where(and(eq(auditLog.entityType, "osseus_ack"), eq(auditLog.entityId, key), gt(auditLog.occurredAt, new Date(Date.now() - 24 * 3600_000)))).limit(1);
     if (!acked) {
       await systemAudit(tx, "osseus_ack", key, "create", {});
-      after.push(() => withAdminScope("Osseus link: acknowledgment", (t) => websiteAcknowledgment(t, lead.email, greetingName(lead.name))));
+      after.push(async () => {
+        const note = await withAdminScope("Osseus link: acknowledgment", (t) => websiteAcknowledgment(t, lead.email, greetingName(lead.name)));
+        if (note) emails.push({ template: "gp_ack", ...note });
+      });
     }
   }
   return { ok: true, dealId, matched: what };

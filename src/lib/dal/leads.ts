@@ -71,16 +71,18 @@ export async function websiteAcknowledgment(tx: Tx, email: string, firstName: st
 /** Best-effort — a failed/skipped confirmation email must never fail the
  * public form submission itself. `email` is optional on the inquiry form,
  * so this is only ever called once one is actually present. */
-async function sendInquiryAcknowledgment(tx: Tx, email: string, firstName: string) {
+async function sendInquiryAcknowledgment(tx: Tx, email: string, firstName: string): Promise<{ to: string; subject: string; ok: boolean } | null> {
+  let subject = "Website enquiry acknowledgment";
   try {
     const [template] = await tx
       .select()
       .from(emailTemplates)
       .where(and(eq(emailTemplates.key, "new_inquiry_acknowledgment"), isNull(emailTemplates.deletedAt)))
       .limit(1);
-    if (!template) return;
+    if (!template) return null;
 
     const rendered = renderTemplate(template, { client_name: firstName });
+    subject = rendered.subject;
     const sent = await sendGmail({
       to: email,
       subject: rendered.subject,
@@ -88,8 +90,10 @@ async function sendInquiryAcknowledgment(tx: Tx, email: string, firstName: strin
       bodyHtml: wrapEmailHtml(sanitizeEmailHtml(rendered.htmlBody)),
     });
     if (!sent) console.error(`Failed to send inquiry acknowledgment to ${email}`);
+    return { to: email, subject, ok: !!sent };
   } catch (err) {
     console.error("Inquiry acknowledgment email failed", err);
+    return { to: email, subject, ok: false };
   }
 }
 
