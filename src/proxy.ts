@@ -219,6 +219,7 @@ export default async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt).*)",
+    // The two logos load signed out (the sign-in pages): exact names only
+    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|brand-icon\\.png$|email-wordmark\\.png$).*)",
   ],
 };
