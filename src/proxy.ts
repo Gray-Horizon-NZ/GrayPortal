@@ -226,7 +226,8 @@ export default async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // The two logos load signed out (the sign-in pages): exact names only
-    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|brand-icon\\.png$|email-wordmark\\.png$).*)",
+    // The two logos load signed out (the sign-in pages): exact names only. The app icons
+    // and manifest load signed out too (a browser fetches the manifest without cookies).
+    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|manifest\\.webmanifest$|icon\\.svg$|apple-icon\\.png$|icon-192\\.png$|icon-512\\.png$|icon-maskable-512\\.png$|brand-icon\\.png$|email-wordmark\\.png$).*)",
   ],
 };
