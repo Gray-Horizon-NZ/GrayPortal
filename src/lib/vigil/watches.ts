@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { CLOSED_STAGES } from "@/config/pipeline";
 import { nzToday } from "@/lib/date";
 import type { Tx } from "@/lib/dal/session";
+import { uptimeWatches } from "./uptime";
 
 // What GrayPortal can tell Vigil (SOURCE-PROTOCOL.md sections 5 and 6). A watch
 // measures one thing and answers one number and one plain line. Vigil decides
@@ -38,6 +39,7 @@ export function oneWorkingDayBefore(at: Date): Date {
 }
 
 export const WATCHES: readonly WatchDef[] = [
+  ...uptimeWatches(),
   {
     id: "invoices-overdue",
     label: "Invoices are overdue",
