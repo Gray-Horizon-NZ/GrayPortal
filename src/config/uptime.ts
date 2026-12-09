@@ -6,5 +6,7 @@ export const UPTIME_TARGETS: readonly { id: string; label: string; url: string }
   { id: "grayhorizon", label: "Gray Horizon website", url: "https://grayhorizon.nz/" },
   { id: "osseus", label: "Osseus (portal)", url: "https://portal.grayhorizon.nz/" },
   { id: "vigil", label: "Vigil", url: "https://vigil.grayhorizon.nz/" },
+  { id: "apex", label: "Apex Performance website", url: "https://apexperformancenz.com/" },
+  { id: "dmrider", label: "DM Rider website", url: "https://dmrider.co.nz/" },
   { id: "emailtest", label: "Alert email test (temporary)", url: "https://vigil-email-test.invalid/" },
 ];
