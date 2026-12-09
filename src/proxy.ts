@@ -77,7 +77,8 @@ const TRULY_PUBLIC_EXACT_PATHS = ["/api/leads", "/api/incrementum/leads"];
 // pixel, src/app/api/track/open/[recipientId]/route.ts).
 // Osseus → GrayPortal link (P1): no session, an HMAC signature checked by
 // each route (src/lib/dal/osseusLink.ts).
-const TRULY_PUBLIC_PREFIX_PATHS = ["/onboard", "/api/track", "/api/osseus"];
+// Vigil → GrayPortal source protocol: no session, every request signed with the live key (src/lib/vigil/source.ts).
+const TRULY_PUBLIC_PREFIX_PATHS = ["/onboard", "/api/track", "/api/osseus", "/api/vigil"];
 
 function isPublic(pathname: string) {
   // ENROLL_MFA_PATH lives under /login/, which PUBLIC_PATHS' "/login" entry
@@ -120,6 +121,11 @@ export default async function proxy(request: NextRequest) {
     // One caller (the Osseus server), signed: demo opens and the deal picker
     if (isRateLimited(`osseus:${clientKey(request)}`, 300, 10 * 60_000)) {
       return NextResponse.json({ error: "Too many requests." }, { status: 429 });
+    }
+  } else if (pathname.startsWith("/api/vigil")) {
+    // One caller (Vigil, a few calls an hour), signed
+    if (isRateLimited(`vigil:${clientKey(request)}`, 120, 10 * 60_000)) {
+      return NextResponse.json({ error: "too_many" }, { status: 429 });
     }
   } else if (TRULY_PUBLIC_PREFIX_PATHS.some((p) => pathname.startsWith(p))) {
     // Generous relative to /api/leads: a real invitee only ever loads this a
