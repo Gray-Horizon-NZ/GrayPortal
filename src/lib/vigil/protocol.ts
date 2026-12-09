@@ -9,6 +9,10 @@ export const PROTOCOL_VERSION = 1;
 export const SIGNATURE_WINDOW_S = 300;
 export const REQUEST_LIMIT_BYTES = 16 * 1024;
 export const REQUESTS_PER_MINUTE = 30;
+/** Section 6b: a tool call's body, its result, and calls a minute on one key (its own count) */
+export const CALL_LIMIT_BYTES = 4 * 1024;
+export const CALL_RESULT_MAX = 2_000;
+export const CALLS_PER_MINUTE = 60;
 
 export const HEADERS = {
   keyId: "vigil-key-id",

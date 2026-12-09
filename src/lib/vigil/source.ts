@@ -4,8 +4,9 @@ import { z } from "zod";
 import { withAdminScope } from "@/lib/dal/session";
 import { isRateLimited } from "@/lib/rateLimit";
 import {
-  PROTOCOL_VERSION, REQUEST_LIMIT_BYTES, REQUESTS_PER_MINUTE, HEADERS, decodeSecret, newVigilKey, readHeaders, requestIsSigned, signResponse,
+  PROTOCOL_VERSION, REQUEST_LIMIT_BYTES, REQUESTS_PER_MINUTE, CALL_LIMIT_BYTES, CALLS_PER_MINUTE, HEADERS, decodeSecret, newVigilKey, readHeaders, requestIsSigned, signResponse,
 } from "./protocol";
+import { argumentsValid, cleanResult, defaultEnv, published, TOOLS, type ToolDef, type ToolEnv } from "./tools";
 import { WATCHES, type WatchDef } from "./watches";
 
 // GrayPortal as a Vigil source: the two endpoints (SOURCE-PROTOCOL.md sections
@@ -45,9 +46,9 @@ function encryptionKey(): string {
 }
 
 /** The body as text, or null when it's over the limit (read no further). */
-async function readBody(request: Request): Promise<string | null> {
+async function readBody(request: Request, limit: number): Promise<string | null> {
   const declared = Number(request.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > REQUEST_LIMIT_BYTES) return null;
+  if (Number.isFinite(declared) && declared > limit) return null;
   if (!request.body) return "";
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -56,7 +57,7 @@ async function readBody(request: Request): Promise<string | null> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > REQUEST_LIMIT_BYTES) {
+    if (size > limit) {
       await reader.cancel().catch(() => {});
       return null;
     }
@@ -106,8 +107,13 @@ export async function authorise(request: Request, body: string, now: Date = new 
 
 type Handler = (auth: Authorised, body: string) => Promise<Response>;
 
-async function serve(request: Request, handler: Handler): Promise<Response> {
-  const body = await readBody(request);
+/** Tool calls have their own size limit and count a minute (section 6b), so an investigation can't starve readings. */
+type Limits = { bodyBytes: number; perMinute: number; bucket: string };
+const READ_LIMITS: Limits = { bodyBytes: REQUEST_LIMIT_BYTES, perMinute: REQUESTS_PER_MINUTE, bucket: "vigil" };
+const CALL_LIMITS: Limits = { bodyBytes: CALL_LIMIT_BYTES, perMinute: CALLS_PER_MINUTE, bucket: "vigil-call" };
+
+async function serve(request: Request, handler: Handler, limits: Limits = READ_LIMITS): Promise<Response> {
+  const body = await readBody(request, limits.bodyBytes);
   if (body === null) return plain(413, JSON.stringify({ error: "too_large" }));
   let auth: Authorised | null;
   try {
@@ -117,7 +123,7 @@ async function serve(request: Request, handler: Handler): Promise<Response> {
     return plain(500, JSON.stringify({ error: "failed" }));
   }
   if (!auth) return UNAUTHORISED();
-  if (isRateLimited(`vigil:${auth.keyId}`, REQUESTS_PER_MINUTE, 60_000)) return signed(auth, 429, { error: "too_many" });
+  if (isRateLimited(`${limits.bucket}:${auth.keyId}`, limits.perMinute, 60_000)) return signed(auth, 429, { error: "too_many" });
   try {
     return await handler(auth, body);
   } catch (err) {
@@ -202,4 +208,64 @@ export async function handleReadings(request: Request, watches: readonly WatchDe
     }
     return signed(auth, 200, { protocol: PROTOCOL_VERSION, at: now.toISOString(), results });
   });
+}
+
+/** The tools whose watches can run now: a tool for a watch that needs Xero isn't published until Xero is connected. */
+async function toolsAvailable(tools: readonly ToolDef[], watches: readonly WatchDef[]): Promise<ToolDef[]> {
+  const ok = new Map<string, boolean>();
+  await Promise.all(watches.map(async (w) => ok.set(w.id, (await availabilityOf(w)) === null)));
+  return tools.filter((t) => t.watchIds.some((id) => ok.get(id) === true));
+}
+
+/** GET /api/vigil/v1/tools (section 6a). Read-only by construction. */
+export async function handleTools(request: Request, tools: readonly ToolDef[] = TOOLS, watches: readonly WatchDef[] = WATCHES): Promise<Response> {
+  return serve(request, async (auth) => signed(auth, 200, { protocol: PROTOCOL_VERSION, tools: (await toolsAvailable(tools, watches)).map(published) }));
+}
+
+const callBody = z.object({ tool: z.string().max(60), input: z.unknown() }).strict();
+
+/** Runs one tool under the same limits as a watch: read-only, 9 seconds in the database and 10 on the clock. */
+async function runTool(t: ToolDef, env: ToolEnv, input: Record<string, unknown>, limitMs: number): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("took longer than 10 seconds")), limitMs); });
+  try {
+    const work = t.database
+      ? withAdminScope(`Vigil source: tool ${t.name}`, async (tx) => {
+          await tx.execute(sql`set transaction read only`);
+          await tx.execute(sql`set local statement_timeout = '9s'`);
+          return t.run(tx, env, input);
+        })
+      : t.run(env, input);
+    work.catch(() => {});
+    return await Promise.race([work, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** POST /api/vigil/v1/call (section 6b): one published tool, read-only, 10 seconds, text out. */
+export async function handleCall(
+  request: Request, tools: readonly ToolDef[] = TOOLS, watches: readonly WatchDef[] = WATCHES, opts: { limitMs?: number; env?: ToolEnv } = {},
+): Promise<Response> {
+  return serve(request, async (auth, body) => {
+    if (request.method !== "POST") return signed(auth, 400, { error: "bad_request" });
+    let parsed;
+    try {
+      parsed = callBody.safeParse(JSON.parse(body));
+    } catch {
+      parsed = null;
+    }
+    if (!parsed?.success) return signed(auth, 400, { error: "bad_request" });
+    const { tool: name, input } = parsed.data;
+    const tool = (await toolsAvailable(tools, watches)).find((t) => t.name === name);
+    if (!tool || !argumentsValid(tool.input, input)) return signed(auth, 200, { protocol: PROTOCOL_VERSION, tool: name, status: "refused" });
+    try {
+      const result = await runTool(tool, opts.env ?? defaultEnv(new Date()), input, opts.limitMs ?? WATCH_TIME_LIMIT_MS);
+      return signed(auth, 200, { protocol: PROTOCOL_VERSION, tool: tool.name, status: "ok", result: cleanResult(String(result)) });
+    } catch (err) {
+      console.error(`[vigil] tool ${tool.name} failed`, err);
+      // Our own wording only: never the query or the data (section 6)
+      return signed(auth, 200, { protocol: PROTOCOL_VERSION, tool: tool.name, status: "failed", error: err instanceof Error && err.message === "took longer than 10 seconds" ? err.message : "the look-up couldn't run" });
+    }
+  }, CALL_LIMITS);
 }
