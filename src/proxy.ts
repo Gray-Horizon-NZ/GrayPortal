@@ -123,8 +123,9 @@ export default async function proxy(request: NextRequest) {
       return NextResponse.json({ error: "Too many requests." }, { status: 429 });
     }
   } else if (pathname.startsWith("/api/vigil")) {
-    // One caller (Vigil, a few calls an hour), signed
-    if (isRateLimited(`vigil:${clientKey(request)}`, 120, 10 * 60_000)) {
+    // One caller (Vigil), signed: a few readings an hour, plus tool calls while it investigates a finding.
+    // The signed endpoints keep their own per-key limits (30 a minute, 60 for tool calls)
+    if (isRateLimited(`vigil:${clientKey(request)}`, 300, 10 * 60_000)) {
       return NextResponse.json({ error: "too_many" }, { status: 429 });
     }
   } else if (TRULY_PUBLIC_PREFIX_PATHS.some((p) => pathname.startsWith(p))) {
