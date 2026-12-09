@@ -1,0 +1,61 @@
+{
+  "about": "Vigil source protocol v1 test vectors (products/vigil/SOURCE-PROTOCOL.md section 9). Made-up key: it contains 0123456789, so it can never be a real one. Copied to code/osseus/tests/fixtures/vigil-protocol-v1-vectors.json; a test fails if the copies differ.",
+  "code": "vigil1.osseus.6f1c2a3b-0123-4567-8901-23456789abcd.vigilTestVector0123456789NotARealKeyAAAAAAA",
+  "secret": "vigilTestVector0123456789NotARealKeyAAAAAAA",
+  "keyId": "6f1c2a3b-0123-4567-8901-23456789abcd",
+  "requests": [
+    {
+      "name": "GET watches",
+      "method": "GET",
+      "path": "/api/vigil/v1/watches",
+      "timestamp": "1795000000",
+      "nonce": "nonce0123456789AAAAAAA",
+      "body": "",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical": "vigil-source-v1\nGET\n/api/vigil/v1/watches\n1795000000\nnonce0123456789AAAAAAA\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "v1=eZZGVEXtAdgLBD2NKj3Eek3Qa7A5juDhnN-JR_rX0nU"
+    },
+    {
+      "name": "POST readings",
+      "method": "POST",
+      "path": "/api/vigil/v1/readings",
+      "timestamp": "1795000300",
+      "nonce": "nonce0123456789BBBBBBB",
+      "body": "{\"watchIds\":[\"wix-sync-stale\",\"stock-low\"]}",
+      "bodySha256": "beb90231cef028a31294709cafd5e828653c1ca4820294aabef8a15f3f65849c",
+      "canonical": "vigil-source-v1\nPOST\n/api/vigil/v1/readings\n1795000300\nnonce0123456789BBBBBBB\nbeb90231cef028a31294709cafd5e828653c1ca4820294aabef8a15f3f65849c",
+      "signature": "v1=5aFmgV9UpEOaNbL8XzTF1XWakp2w6VIqyLYK5v4YM9E"
+    },
+    {
+      "name": "POST readings, unicode body",
+      "method": "POST",
+      "path": "/api/vigil/v1/readings",
+      "timestamp": "1795000600",
+      "nonce": "nonce0123456789CCCCCCC",
+      "body": "{\"watchIds\":[\"café-sales-low\"]}",
+      "bodySha256": "58bc3ff65a406e8375a448fe709b31ce763f13d6b5d8a5212e703f732089cf9b",
+      "canonical": "vigil-source-v1\nPOST\n/api/vigil/v1/readings\n1795000600\nnonce0123456789CCCCCCC\n58bc3ff65a406e8375a448fe709b31ce763f13d6b5d8a5212e703f732089cf9b",
+      "signature": "v1=wy0k1DB_HqkoRxAXqnN9fGcIo8Q1b04xc4fZVuT5N-c"
+    }
+  ],
+  "responses": [
+    {
+      "name": "200 watches",
+      "status": 200,
+      "nonce": "nonce0123456789AAAAAAA",
+      "body": "{\"protocol\":1,\"source\":{\"app\":\"osseus\",\"id\":\"ws-1\",\"name\":\"Test\"},\"watches\":[]}",
+      "bodySha256": "faee9f131a58dc5392e474669fa2543627a44db15091aa2a3ec880c48a21afa2",
+      "canonical": "vigil-source-v1-response\n200\nnonce0123456789AAAAAAA\nfaee9f131a58dc5392e474669fa2543627a44db15091aa2a3ec880c48a21afa2",
+      "signature": "v1=13bATRwlHpZFq5hSaFbxEWD668Ou4NrYBq_O381TpZ4"
+    },
+    {
+      "name": "403 not connected",
+      "status": 403,
+      "nonce": "nonce0123456789BBBBBBB",
+      "body": "{\"error\":\"not_connected\"}",
+      "bodySha256": "e9635ca18a865befc8be46485fb75ee4a33030472a4baceda124dc0f4e3d67eb",
+      "canonical": "vigil-source-v1-response\n403\nnonce0123456789BBBBBBB\ne9635ca18a865befc8be46485fb75ee4a33030472a4baceda124dc0f4e3d67eb",
+      "signature": "v1=L10dzhWf2UIg1PvTjgfSutOPT2qcekVJlR3WlV_XHKs"
+    }
+  ]
+}

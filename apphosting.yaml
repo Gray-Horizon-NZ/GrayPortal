@@ -102,6 +102,12 @@ env:
   # P1: the Osseus → GrayPortal link (src/lib/dal/osseusLink.ts), the same
   # value as Osseus's GRAYPORTAL_LINK_SECRET (set 22 Nov, GrayScale
   # products/osseus/DEMO-LINKS.md step 4).
+  # Vigil source protocol: encrypts the key Vigil's requests are checked against
+  # (src/lib/vigil/source.ts). Set first: a deploy fails while a named secret is missing
+  - variable: VIGIL_SOURCE_ENCRYPTION_KEY
+    secret: VIGIL_SOURCE_ENCRYPTION_KEY
+    availability: [RUNTIME]
+
   - variable: OSSEUS_LINK_SECRET
     secret: OSSEUS_LINK_SECRET
     availability: [RUNTIME]
