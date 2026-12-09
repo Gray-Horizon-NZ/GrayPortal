@@ -5,21 +5,32 @@ import type { WatchDef } from "./watches";
 // Website uptime watches. One per address in config/uptime.ts. The number is 1
 // when the address did not answer properly, 0 when it did, and the rule is
 // "above 0", so one failure opens an urgent finding (which sends the alert
-// email). Up means any answer below 500 inside 4 seconds (twice, so 9 seconds at most, inside the protocol's 10). It tries twice, a few
-// seconds apart, so one dropped request is not an outage. Addresses come only
+// email). Up means any answer below 500 inside 4.5 seconds. It tries twice, a moment apart (9.2 seconds at most, inside the
+// protocol's 10), so a cold start or one dropped request is not an outage. Why a try failed (kind only, never a body) goes to the server log. Addresses come only
 // from config, never from a request.
 
-const TRY_TIMEOUT_MS = 4_000;
-const RETRY_PAUSE_MS = 1_000;
+export const TRY_TIMEOUT_MS = 4_500;
+const RETRY_PAUSE_MS = 200;
 
 export type Probe = (url: string) => Promise<number | "error">;
 
+/** What went wrong, in a word: logged on the server so a false alarm can be traced. */
+export function failureKind(err: unknown): string {
+  const e = err as { name?: string; code?: string; cause?: { code?: string } } | null;
+  if (e?.name === "TimeoutError" || e?.name === "AbortError") return "timeout";
+  const code = e?.cause?.code ?? e?.code;
+  return typeof code === "string" && /^[A-Z0-9_]{3,40}$/.test(code) ? code.toLowerCase() : "network";
+}
+
 export const probe: Probe = async (url) => {
+  const started = Date.now();
   try {
     const res = await fetch(url, { method: "GET", redirect: "follow", cache: "no-store", signal: AbortSignal.timeout(TRY_TIMEOUT_MS), headers: { "user-agent": "GrayHorizon-Vigil-Uptime/1" } });
     await res.body?.cancel();
+    if (res.status >= 500) console.warn(JSON.stringify({ event: "vigil_uptime_try_failed", url, kind: `status_${res.status}`, ms: Date.now() - started }));
     return res.status;
-  } catch {
+  } catch (err) {
+    console.warn(JSON.stringify({ event: "vigil_uptime_try_failed", url, kind: failureKind(err), ms: Date.now() - started }));
     return "error";
   }
 };
@@ -37,7 +48,7 @@ export function uptimeWatches(targets = UPTIME_TARGETS, doProbe: Probe = probe, 
     id: `uptime-${t.id}`,
     label: `${t.label} is not answering`,
     severity: "urgent" as const,
-    help: `Opens ${t.url} and checks it answers within 4 seconds with anything other than a server error. Tries twice before it counts as down.`,
+    help: `Opens ${t.url} and checks it answers within 4.5 seconds with anything other than a server error. Tries twice before it counts as down.`,
     unit: "failed",
     defaultRule: { above: 0 },
     check: async () => {

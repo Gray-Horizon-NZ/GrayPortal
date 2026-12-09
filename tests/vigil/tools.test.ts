@@ -143,7 +143,7 @@ describe("POST /api/vigil/v1/call (6b)", () => {
     const up = await run("uptime_recheck", { site: "grayhorizon" }, { probe: async () => 200 });
     expect(up.body.result).toMatch(/^Gray Horizon website answered with status 200 \(success\) in \d+ milliseconds\.$/);
     expect((await run("uptime_recheck", { site: "apex" }, { probe: async () => 503 })).body.result).toMatch(/status 503 \(server error\)/);
-    expect((await run("uptime_recheck", { site: "vigil" }, { probe: async () => "error" })).body.result).toBe("Vigil did not answer within 4 seconds.");
+    expect((await run("uptime_recheck", { site: "vigil" }, { probe: async () => "error" })).body.result).toBe("Vigil did not answer within 4.5 seconds.");
     expect(statements.slice(before).filter((s) => s.includes("statement_timeout"))).toEqual([]);
   });
 

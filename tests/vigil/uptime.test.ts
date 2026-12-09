@@ -40,3 +40,12 @@ describe("uptime watches", () => {
     expect((await checkUp("x", async () => 502, 0)).up).toBe(false);
   });
 });
+
+describe("why a try failed", () => {
+  it("is named by kind only, never by message", async () => {
+    const { failureKind } = await import("@/lib/vigil/uptime");
+    expect(failureKind(Object.assign(new Error("secret"), { name: "TimeoutError" }))).toBe("timeout");
+    expect(failureKind(Object.assign(new Error("x"), { cause: { code: "ENOTFOUND" } }))).toBe("enotfound");
+    expect(failureKind(new Error("anything with https://private.example in it"))).toBe("network");
+  });
+});

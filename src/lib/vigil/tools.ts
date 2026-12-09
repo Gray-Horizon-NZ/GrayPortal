@@ -5,7 +5,7 @@ import { UPTIME_TARGETS } from "@/config/uptime";
 import { nzToday } from "@/lib/date";
 import type { Tx } from "@/lib/dal/session";
 import { CALL_RESULT_MAX } from "./protocol";
-import { probe as realProbe, type Probe } from "./uptime";
+import { probe as realProbe, TRY_TIMEOUT_MS, type Probe } from "./uptime";
 import { oneWorkingDayBefore } from "./watches";
 
 // Investigation tools for Vigil (SOURCE-PROTOCOL.md 6a and 6b, ADR-0016,
@@ -162,7 +162,7 @@ export const TOOLS: readonly ToolDef[] = [
       const started = Date.now();
       const status = await env.probe(target.url);
       const ms = Date.now() - started;
-      if (status === "error") return `${target.label} did not answer within 4 seconds.`;
+      if (status === "error") return `${target.label} did not answer within ${TRY_TIMEOUT_MS / 1000} seconds.`;
       const kind = status < 300 ? "success" : status < 400 ? "redirect" : status < 500 ? "client error" : "server error";
       return `${target.label} answered with status ${status} (${kind}) in ${ms} milliseconds.`;
     },
