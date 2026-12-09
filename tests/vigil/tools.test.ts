@@ -86,11 +86,11 @@ describe("GET /api/vigil/v1/tools (6a)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get(HEADERS.signature)).toBe(signResponse(secret, { status: 200, nonce, body: text }));
     const body = JSON.parse(text);
-    expect(body.tools.map((t: { name: string }) => t.name)).toEqual([
-      "overdue_invoices_summary", "overdue_client_tasks_summary", "quiet_deals_summary", "waiting_emails_summary", "uptime_recheck",
-    ]);
+    // Xero is connected in this test, so every tool is offered
+    expect(body.tools.map((t: { name: string }) => t.name).sort()).toEqual(TOOLS.map((t) => t.name).sort());
+    expect(body.tools.map((t: { name: string }) => t.name)).toEqual(expect.arrayContaining(["overdue_invoices_summary", "overdue_client_tasks_summary", "quiet_deals_summary", "waiting_emails_summary", "uptime_recheck"]));
     for (const t of body.tools) expect(Object.keys(t).sort()).toEqual(["description", "input", "name", "watchIds"]);
-    expect(body.tools.at(-1).input).toEqual({ site: { type: "enum", values: UPTIME_TARGETS.map((t: { id: string }) => t.id) } });
+    expect(body.tools.find((t: { name: string }) => t.name === "uptime_recheck").input).toEqual({ site: { type: "enum", values: UPTIME_TARGETS.map((t: { id: string }) => t.id) } });
   });
 
   it("does not publish the invoice tool until Xero is connected", async () => {
@@ -251,7 +251,9 @@ describe("what a tool declares (ADR-0016)", () => {
     const forbidden = /\b(contact_name|from_address|to_addresses|subject|snippet|title|next_action\b|tenant_name|invoice_number|tenant_id|xero_contact_id|nextaction|first_name|last_name|email\b|phone|\bname\b|description|notes?\b|body|payload)\b/i;
     for (const t of TOOLS.filter((x) => x.database)) {
       statements.length = 0;
-      await run(t.name);
+      // A valid argument for each, so the tool runs at all
+      const given = Object.fromEntries(Object.entries(t.input).map(([k, a]) => [k, a.type === "integer" || a.type === "number" ? a.min : a.type === "enum" ? a.values[0] : false]));
+      await run(t.name, given);
       const sql = statements.filter((s) => /^\s*(select|with)/i.test(s) && !s.includes("pgp_sym") && !s.includes("xero_connections")).join("\n");
       expect(sql.length, t.name).toBeGreaterThan(0);
       expect(sql, t.name).not.toMatch(forbidden);
