@@ -247,16 +247,24 @@ export function OwnersCut() {
   const { withdrawals, setWithdrawals, owners, oneOffs, prefs, setPref } = useStore();
   const [form, setForm] = useState({ date: TODAY, amount: "", note: "Weekly draw" });
   const [single, setSingle] = useState("");
+  // Live = retainers + this month's recorded one-offs. Custom = type the
+  // gross yourself (e.g. the two client payments you're working out), plus
+  // any other income already earned this tax year.
+  const [mode, setMode] = useState("live");
+  const [customGross, setCustomGross] = useState("");
+  const [extraYtd, setExtraYtd] = useState("");
   const o = owners;
   const month = TODAY.slice(0, 7);
   // Gross is the retainers plus the one-off payments recorded on client
   // profiles this month.
-  const monthOneOffs = oneOffs.filter((p) => p.date?.startsWith(month));
-  const gross = o.gross + monthOneOffs.reduce((a, p) => a + p.amount, 0);
+  const custom = mode === "custom";
+  const monthOneOffs = custom ? [] : oneOffs.filter((p) => p.date?.startsWith(month));
+  const gross = custom ? parseFloat(customGross) || 0 : o.gross + monthOneOffs.reduce((a, p) => a + p.amount, 0);
+  const ytdPrior = o.ytdPrior + (parseFloat(extraYtd) || 0);
   // Live tax: NZ brackets + ACC levy on top of real year-to-date income
   // (the same calculation the previous Owner's Cut page used).
   const deductible = o.writeoffExpenses + o.contractorPayments.reduce((a, c) => a + c.amount, 0);
-  const setAside = estimateMonthlySetAsideFromYtd(Math.max(gross - deductible, 0), o.ytdPrior);
+  const setAside = estimateMonthlySetAsideFromYtd(Math.max(gross - deductible, 0), ytdPrior);
   const tax = setAside.totalNzd;
   const taxPct = gross > 0 ? Math.round((tax / gross) * 1000) / 10 : 0;
   const exp = o.expenseItems.reduce((a, e) => a + e.amount, 0);
@@ -269,7 +277,7 @@ export function OwnersCut() {
   // A single payment is taxed at the margin, on top of the year so far and
   // this month's retainers.
   const singleAmount = parseFloat(single) || 0;
-  const singleTax = estimateMonthlySetAsideFromYtd(singleAmount, o.ytdPrior + Math.max(gross - deductible, 0)).totalNzd;
+  const singleTax = estimateMonthlySetAsideFromYtd(singleAmount, ytdPrior + Math.max(gross - deductible, 0)).totalNzd;
   const singlePct = singleAmount > 0 ? Math.round((singleTax / singleAmount) * 1000) / 10 : 0;
 
   return (
@@ -285,9 +293,17 @@ export function OwnersCut() {
       </div>
       <div className="grid g-lead">
         <Panel title="Calculation" icon={PiggyBank} right={o.period}>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+            <button type="button" className={`btn btn-sm${custom ? "" : " btn-primary"}`} onClick={() => setMode("live")}>Live income</button>
+            <button type="button" className={`btn btn-sm${custom ? " btn-primary" : ""}`} onClick={() => setMode("custom")}>Custom amount</button>
+            {custom && (
+              <input className="input" style={{ width: 170, height: 26 }} type="number" min="0" step="0.01" value={customGross} onChange={(e) => setCustomGross(e.target.value)} placeholder="Gross this month $" autoFocus />
+            )}
+            <input className="input" style={{ width: 210, height: 26 }} type="number" min="0" step="0.01" value={extraYtd} onChange={(e) => setExtraYtd(e.target.value)} placeholder="+ other income this tax year $" />
+          </div>
           <KV
             rows={[
-              ["Gross income", money(gross, 2), null, true],
+              [custom ? "Gross income (custom)" : "Gross income", money(gross, 2), null, true],
               ...(monthOneOffs.length ? [["Retainers", money(o.gross), "muted", true]] : []),
               ...monthOneOffs.map((p) => [`One-off · ${p.client}`, money(p.amount, 2), "muted", true]),
               [`Tax set-aside (${taxPct}%)`, `− ${money(tax)}`, null, true],
@@ -299,7 +315,7 @@ export function OwnersCut() {
             ]}
           />
           <p className="muted small" style={{ marginTop: 10 }}>
-            Gross is this month&apos;s retainers plus one-off payments recorded on client profiles. Tax is the marginal NZ amount on top of <Priv>{money(o.ytdPrior)}</Priv> earned earlier this tax year (Xero + Spider-Fawcett).
+            Gross is this month&apos;s retainers plus one-off payments recorded on client profiles. Tax is the marginal NZ amount on top of <Priv>{money(ytdPrior)}</Priv> earned earlier this tax year (Xero + Spider-Fawcett).
           </p>
         </Panel>
         <div className="stack">
