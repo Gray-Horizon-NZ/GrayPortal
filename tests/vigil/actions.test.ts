@@ -59,7 +59,7 @@ describe("what is published (6c)", () => {
   it("nothing while the owner's switch is off, and the one action when it is on", () => {
     expect(publishedActionList(false)).toEqual([]);
     const on = publishedActionList(true);
-    expect(on.map((a) => a.name)).toEqual(["add_followup_task"]);
+    expect(on.map((a) => a.name)).toEqual(["add_followup_task", "send_invoice_reminders"]);
     expect(on[0]!.input).toEqual({ watchId: { type: "enum", values: [...FOLLOWUP_WATCHES] } });
   });
 
