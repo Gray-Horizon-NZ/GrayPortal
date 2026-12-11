@@ -67,6 +67,47 @@ export async function sendGmail(opts: {
   return { gmailMessageId: data.id, gmailThreadId: data.threadId, from, sentAt: new Date() };
 }
 
+export type DraftReplyResult = { draftId: string };
+
+/**
+ * Leaves a draft reply in the owner's Drafts, in the same thread as the message it answers.
+ * Nothing is sent. Returns null when Google isn't connected; throws if the grant is missing
+ * the compose permission (the caller turns that into a clear message).
+ */
+export async function createGmailDraftReply(opts: {
+  threadId: string;
+  replyToGmailMessageId: string;
+  to: string;
+  subject: string;
+  bodyText: string;
+}): Promise<DraftReplyResult | null> {
+  const auth = await authedClient();
+  if (!auth) return null;
+  const gmail = google.gmail({ version: "v1", auth });
+
+  const profile = await gmail.users.getProfile({ userId: "me" });
+  const from = profile.data.emailAddress;
+  if (!from) throw new Error("Could not resolve the connected Gmail account's address");
+
+  // The original's Message-ID header, so the reply threads properly in the owner's mail.
+  const orig = await gmail.users.messages.get({
+    userId: "me", id: opts.replyToGmailMessageId, format: "metadata", metadataHeaders: ["Message-ID", "References"],
+  });
+  const header = (name: string) => orig.data.payload?.headers?.find((h) => h.name?.toLowerCase() === name)?.value ?? null;
+  const messageId = header("message-id");
+  const lines = [`From: ${from}`, `To: ${opts.to}`, `Subject: ${opts.subject}`, "MIME-Version: 1.0", 'Content-Type: text/plain; charset="UTF-8"'];
+  const noBreaks = (v: string) => !/[\r\n]/.test(v);
+  if (messageId && noBreaks(messageId)) {
+    lines.push(`In-Reply-To: ${messageId}`);
+    const refs = header("references");
+    lines.push(`References: ${refs && noBreaks(refs) ? `${refs} ${messageId}` : messageId}`);
+  }
+  const raw = toBase64Url(`${lines.join("\r\n")}\r\n\r\n${opts.bodyText}`);
+  const { data } = await gmail.users.drafts.create({ userId: "me", requestBody: { message: { raw, threadId: opts.threadId } } });
+  if (!data.id) throw new Error("Gmail did not return a draft id");
+  return { draftId: data.id };
+}
+
 export type InboundMessage = {
   gmailMessageId: string;
   gmailThreadId: string;

@@ -5,6 +5,7 @@ import type { Tx } from "@/lib/dal/session";
 import type { ToolArgument } from "./tools";
 import { WATCHES } from "./watches";
 import { sendInvoiceReminders } from "./actions-reminders";
+import { draftRepliesToWaitingEmails } from "./actions-drafts";
 
 // What Vigil may ask GrayPortal to do (Vigil SOURCE-PROTOCOL 6c and 6d, ADR-0019, ADR-0031).
 //
@@ -16,8 +17,8 @@ import { sendInvoiceReminders } from "./actions-reminders";
 // Payment reminders are sent from the owner's own Gmail (Xero's grant stays read-only; Xero
 // only supplies the overdue invoices and each contact's address), from a fixed template.
 //
-// Not here yet, on purpose: draft replies (Google's grant has no compose scope). It is one
-// entry below, plus a new grant by the owner, and it is not published until it exists.
+// Draft replies are left in the owner's Gmail Drafts (needs the gmail.compose grant, given by
+// reconnecting Google once). Nothing is sent; the owner reads and sends them.
 
 export const ACT_LIMIT_PER_HOUR = 10;
 export const ACT_TIMEOUT_MS = 15_000;
@@ -69,6 +70,14 @@ export const ACTIONS: readonly ActionDef[] = [
     watchIds: ["invoices-overdue"],
     input: {},
     run: (tx) => sendInvoiceReminders(tx),
+    timeoutMs: 60_000,
+  },
+  {
+    name: "draft_replies_to_waiting_emails",
+    description: "Leaves a short draft reply, from a fixed template, in the owner's email Drafts for each customer email waiting for an answer: at most 10, none already drafted. Nothing is sent.",
+    watchIds: ["customer-emails-waiting"],
+    input: {},
+    run: (tx) => draftRepliesToWaitingEmails(tx),
     timeoutMs: 60_000,
   },
 ];
