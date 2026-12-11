@@ -27,7 +27,7 @@ const limitOf = (input: Record<string, unknown>) => Math.min(10, Math.max(1, num
 /** The names of the detail tools, so the privacy test can tell them apart from the summaries */
 export const DETAIL_TOOL_NAMES = [
   "overdue_invoices_detail", "overdue_client_tasks_detail", "quiet_deals_detail", "waiting_emails_detail",
-  "client_health_detail", "access_request_detail", "overdue_client_task_titles", "waiting_email_subjects", "quiet_deal_context",
+  "client_health_detail", "access_request_detail", "overdue_client_task_titles", "waiting_email_subjects", "quiet_deal_context", "own_task_titles",
 ] as const;
 
 export const DETAIL_TOOLS: readonly ToolDef[] = [
@@ -153,6 +153,24 @@ export const DETAIL_TOOLS: readonly ToolDef[] = [
         order by t.due_date asc limit ${limitOf(input)}`)).rows;
       if (!rows.length) return "No client tasks are overdue.";
       return [`${plural(rows.length, "overdue client task")}, most late first:`, ...rows.map((r) => `${line(r.who)}: "${line(r.title, 120)}", ${plural(num(r.late), "day")} late, ${r.owner ? line(r.owner, 30) : "nobody assigned"}.`)].join("\n");
+    },
+  },
+  {
+    name: "own_task_titles",
+    description: "Lists Gray Horizon's own tasks (not client tasks) that are due today or overdue, with the task's title, priority and how many days late. High priority and the most late come first. Due dates have no time of day.",
+    watchIds: ["own-tasks-due"],
+    input: { limit: int(1, 10) },
+    database: true,
+    run: async (tx, env, input) => {
+      const today = nzToday(env.now);
+      const rows = (await tx.execute<{ title: string; priority: string; late: number }>(sql`
+        select t.title, t.priority::text as priority, (${today}::date - t.due_date)::int as late
+        from tasks t
+        where t.deleted_at is null and t.client_id is null and t.internal_list is not null
+          and t.status <> 'done' and t.due_date <= ${today}::date
+        order by (t.priority = 'high') desc, t.due_date asc limit ${limitOf(input)}`)).rows;
+      if (!rows.length) return "None of your own tasks are due or overdue.";
+      return [`${plural(rows.length, "of your own task")} due or overdue, high priority and most late first:`, ...rows.map((r) => `"${line(r.title, 120)}": ${r.priority} priority, ${num(r.late) > 0 ? `${plural(num(r.late), "day")} late` : "due today"}.`)].join("\n");
     },
   },
   {

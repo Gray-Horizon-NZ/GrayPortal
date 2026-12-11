@@ -82,6 +82,30 @@ export const WATCHES: readonly WatchDef[] = [
     },
   },
   {
+    id: "own-tasks-due",
+    label: "Your own tasks are due",
+    severity: "attention",
+    help: "Checks Gray Horizon's own task lists (not client tasks) for tasks due today or already past due and not done. The number is how many there are. A task's due date has no time of day, so this cannot say when today.",
+    unit: "tasks",
+    defaultRule: { above: 0 },
+    check: async (tx, now) => {
+      const r = await tx.execute<{ n: number; today: number; late: number; oldest: number; high: number }>(sql`
+        select count(*)::int as n,
+               count(*) filter (where due_date = ${nzToday(now)}::date)::int as today,
+               count(*) filter (where due_date < ${nzToday(now)}::date)::int as late,
+               coalesce(max(${nzToday(now)}::date - due_date), 0)::int as oldest,
+               count(*) filter (where priority = 'high')::int as high
+        from tasks
+        where deleted_at is null and client_id is null and internal_list is not null
+          and status <> 'done' and due_date <= ${nzToday(now)}::date`);
+      const { n, today, late, oldest, high } = r.rows[0];
+      if (!num(n)) return { value: 0, detail: "None of your own tasks are due or overdue" };
+      const parts = [`${num(today)} due today`, `${num(late)} overdue${num(late) ? `, the oldest ${plural(num(oldest), "day")} late` : ""}`];
+      if (num(high)) parts.push(`${num(high)} high priority`);
+      return { value: num(n), detail: `${plural(num(n), "of your own task")} due or overdue: ${parts.join(", ")}` };
+    },
+  },
+  {
     id: "deals-gone-quiet",
     label: "A deal has gone quiet",
     severity: "attention",
