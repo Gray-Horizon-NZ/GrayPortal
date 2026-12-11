@@ -86,3 +86,18 @@ export async function searchXeroContacts(term: string): Promise<XeroContact[] | 
   const data = await xeroGet<{ Contacts: XeroContact[] }>(`/Contacts?where=${encoded}`);
   return data === null ? null : data.Contacts;
 }
+
+/**
+ * The email address Xero holds for each of these contacts (read-only, one request).
+ * Used to send a payment reminder from the owner's own mail; Xero itself sends nothing.
+ */
+export async function fetchXeroContactEmails(contactIds: string[]): Promise<Map<string, string> | null> {
+  const out = new Map<string, string>();
+  const ids = contactIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  for (let i = 0; i < ids.length; i += 40) {
+    const data = await xeroGet<{ Contacts: XeroContact[] }>(`/Contacts?IDs=${ids.slice(i, i + 40).join(",")}`);
+    if (data === null) return null; // not connected
+    for (const c of data.Contacts) if (c.EmailAddress) out.set(c.ContactID, c.EmailAddress);
+  }
+  return out;
+}

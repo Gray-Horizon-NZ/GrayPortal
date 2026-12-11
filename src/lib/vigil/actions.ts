@@ -4,6 +4,7 @@ import { auditLog, tasks } from "@/lib/db/schema";
 import type { Tx } from "@/lib/dal/session";
 import type { ToolArgument } from "./tools";
 import { WATCHES } from "./watches";
+import { sendInvoiceReminders } from "./actions-reminders";
 
 // What Vigil may ask GrayPortal to do (Vigil SOURCE-PROTOCOL 6c and 6d, ADR-0019, ADR-0031).
 //
@@ -12,9 +13,11 @@ import { WATCHES } from "./watches";
 // here, never taken from the request. Nothing is published, and nothing runs, unless the
 // owner has switched "Let Vigil make changes" on (vigil_source_settings, off by default).
 //
-// Not here yet, on purpose: payment reminders (Xero's grant is read-only, so GrayPortal
-// can't send one) and draft replies (Google's grant has no compose scope). Each is one
-// entry below, plus a new grant by the owner, and neither is published until it exists.
+// Payment reminders are sent from the owner's own Gmail (Xero's grant stays read-only; Xero
+// only supplies the overdue invoices and each contact's address), from a fixed template.
+//
+// Not here yet, on purpose: draft replies (Google's grant has no compose scope). It is one
+// entry below, plus a new grant by the owner, and it is not published until it exists.
 
 export const ACT_LIMIT_PER_HOUR = 10;
 export const ACT_TIMEOUT_MS = 15_000;
@@ -25,6 +28,8 @@ export type ActionDef = {
   watchIds: string[];
   input: Record<string, ToolArgument>;
   run: (tx: Tx, input: Record<string, string>) => Promise<ActOutcome>;
+  /** Longer than the default for an action that sends several emails. */
+  timeoutMs?: number;
 };
 export type ActOutcome = { status: "done" | "already_done" | "refused" | "failed"; result?: string; error?: string };
 
@@ -57,6 +62,14 @@ export const ACTIONS: readonly ActionDef[] = [
     watchIds: [...FOLLOWUP_WATCHES],
     input: { watchId: { type: "enum", values: [...FOLLOWUP_WATCHES] } },
     run: addFollowupTask,
+  },
+  {
+    name: "send_invoice_reminders",
+    description: "Sends a payment reminder, from the owner's own email and a fixed template, to each client with an overdue invoice: at most 10 people, none reminded in the last 7 days.",
+    watchIds: ["invoices-overdue"],
+    input: {},
+    run: (tx) => sendInvoiceReminders(tx),
+    timeoutMs: 60_000,
   },
 ];
 
@@ -110,7 +123,7 @@ export async function runAct(tx: Tx, keyId: string, req: ActRequest, defs: reado
     try {
       outcome = await Promise.race([
         def.run(tx, (req.input ?? {}) as Record<string, string>),
-        new Promise<ActOutcome>((resolve) => { timer = setTimeout(() => resolve({ status: "failed", error: "It took too long." }), ACT_TIMEOUT_MS); }),
+        new Promise<ActOutcome>((resolve) => { timer = setTimeout(() => resolve({ status: "failed", error: "It took too long." }), def.timeoutMs ?? ACT_TIMEOUT_MS); }),
       ]);
     } catch (err) {
       console.error("[vigil] an act failed", err);
