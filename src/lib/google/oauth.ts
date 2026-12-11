@@ -24,6 +24,9 @@ export const GOOGLE_SYNC_SCOPES = [
   "https://www.googleapis.com/auth/tasks",
   "https://www.googleapis.com/auth/gmail.send",
   "https://www.googleapis.com/auth/gmail.readonly",
+  // Added for Vigil draft replies (ADR-0031): lets GrayPortal leave a draft in the owner's
+  // Drafts folder. Nothing is sent by it. Reconnect once (Settings → Connect Google).
+  "https://www.googleapis.com/auth/gmail.compose",
 ];
 
 function oauthClient() {
