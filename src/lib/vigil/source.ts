@@ -6,6 +6,7 @@ import { isRateLimited } from "@/lib/rateLimit";
 import {
   PROTOCOL_VERSION, REQUEST_LIMIT_BYTES, REQUESTS_PER_MINUTE, CALL_LIMIT_BYTES, CALLS_PER_MINUTE, HEADERS, decodeSecret, newVigilKey, readHeaders, requestIsSigned, signResponse,
 } from "./protocol";
+import { ACTIONS, actionsSwitchedOn, publishedActionList, runAct, type ActionDef } from "./actions";
 import { argumentsValid, cleanResult, defaultEnv, published, TOOLS, type ToolDef, type ToolEnv } from "./tools";
 import { WATCHES, type WatchDef } from "./watches";
 
@@ -268,4 +269,46 @@ export async function handleCall(
       return signed(auth, 200, { protocol: PROTOCOL_VERSION, tool: tool.name, status: "failed", error: err instanceof Error && err.message === "took longer than 10 seconds" ? err.message : "the look-up couldn't run" });
     }
   }, CALL_LIMITS);
+}
+
+/** Section 6d: an act body is at most 4 KiB, and acts have their own rate limit. */
+const ACT_LIMIT_BYTES = 4 * 1024;
+const ACTS_PER_MINUTE = 30;
+const actBody = z.object({
+  action: z.string().max(60),
+  input: z.unknown().optional(),
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
+  approval: z.union([
+    z.null(),
+    z.object({ name: z.string().min(1).max(60), channel: z.enum(["text", "app"]), at: z.string().max(40) }),
+  ]),
+}).passthrough();
+
+/** GET /api/vigil/v1/actions (section 6c). Empty unless the owner has switched actions on. */
+export async function handleActions(request: Request, defs: readonly ActionDef[] = ACTIONS): Promise<Response> {
+  return serve(request, async (auth) => {
+    const on = await withAdminScope("Vigil source: is Vigil allowed to act", async (tx) => {
+      await tx.execute(sql`set transaction read only`);
+      return actionsSwitchedOn(tx);
+    });
+    return signed(auth, 200, { protocol: PROTOCOL_VERSION, actions: publishedActionList(on, defs) });
+  });
+}
+
+/** POST /api/vigil/v1/act (section 6d). Only the four named fields are read. */
+export async function handleAct(request: Request, defs: readonly ActionDef[] = ACTIONS): Promise<Response> {
+  return serve(request, async (auth, body) => {
+    if (request.method !== "POST") return signed(auth, 400, { error: "bad_request" });
+    let parsed;
+    try {
+      parsed = actBody.safeParse(JSON.parse(body));
+    } catch {
+      parsed = null;
+    }
+    if (!parsed?.success) return signed(auth, 400, { error: "bad_request" });
+    const { action, input, idempotencyKey, approval } = parsed.data;
+    const reply = await withAdminScope("Vigil source: act", (tx) => runAct(tx, auth.keyId, { action, input, idempotencyKey, approval }, defs));
+    if (reply.kind === "too_many") return signed(auth, 429, { error: "too_many" });
+    return signed(auth, 200, { protocol: PROTOCOL_VERSION, action: action.slice(0, 60), ...reply.outcome });
+  }, { bodyBytes: ACT_LIMIT_BYTES, perMinute: ACTS_PER_MINUTE, bucket: "vigil-act" });
 }
