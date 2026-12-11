@@ -44,6 +44,7 @@ vi.mock("@/lib/dal/session", () => ({ withAdminScope: async (_why: string, fn: (
 
 const { handleCall, handleTools } = await import("@/lib/vigil/source");
 const { TOOLS, argumentsValid, cleanResult, validateTool } = await import("@/lib/vigil/tools");
+const { DETAIL_TOOL_NAMES } = await import("@/lib/vigil/tools-detail");
 const { WATCHES } = await import("@/lib/vigil/watches");
 const { UPTIME_TARGETS } = await import("@/config/uptime");
 
@@ -245,11 +246,35 @@ describe("what a tool declares (ADR-0016)", () => {
     expect(argumentsValid({ n: { type: "integer", min: 1, max: 3 } }, { n: 4 })).toBe(false);
   });
 
+  it("Vigil ADR-0030: the detail tools may name a client, deal or subject, but never read an address, a phone number, a message body, a note or a credential", async () => {
+    answers = [];
+    const never = /(from_address|to_addresses|snippet|html_body|\bbody\b|\bnotes\b|phone|\bemail\b|password|secret|credential|xero_contact_id|tenant_id)/i;
+    const detail = TOOLS.filter((x) => (DETAIL_TOOL_NAMES as readonly string[]).includes(x.name));
+    expect(detail.map((t) => t.name).sort()).toEqual([...DETAIL_TOOL_NAMES].sort());
+    for (const t of detail) {
+      statements.length = 0;
+      const given = Object.fromEntries(Object.entries(t.input).map(([k, a]) => [k, a.type === "integer" || a.type === "number" ? a.min : false]));
+      await run(t.name, given);
+      const sql = statements.filter((s) => /^\s*(select|with)/i.test(s) && !s.includes("pgp_sym") && !s.includes("xero_connections")).join("\n");
+      expect(sql.length, t.name).toBeGreaterThan(0);
+      expect(sql, t.name).not.toMatch(never);
+    }
+  });
+
+  it("the detail tools answer in plain lines with the names they were given, and say so when there is nothing", async () => {
+    answers = [["from xero_invoices i left join clients", [{ who: "Totara Plumbing", number: "INV-0042", owing: "1840.00", late: 21 }]]];
+    const r = await run("overdue_invoices_detail", { limit: 5 });
+    expect(JSON.stringify(r)).toContain("Totara Plumbing, INV-0042, NZ$1,840 owing, 21 days late.");
+    answers = [];
+    expect(JSON.stringify(await run("quiet_deals_detail", { limit: 5 }))).toContain("No open deals are past their next action date.");
+  });
+
   it("C-113: no tool's query reads a column that holds a name, an address, a subject or free text", async () => {
     // Every database tool, run once against the fake, then its SQL read as text
     answers = [];
     const forbidden = /\b(contact_name|from_address|to_addresses|subject|snippet|title|next_action\b|tenant_name|invoice_number|tenant_id|xero_contact_id|nextaction|first_name|last_name|email\b|phone|\bname\b|description|notes?\b|body|payload)\b/i;
-    for (const t of TOOLS.filter((x) => x.database)) {
+    // The detail tools (Vigil ADR-0030) name things on purpose; they have their own, stricter test below
+    for (const t of TOOLS.filter((x) => x.database && !(DETAIL_TOOL_NAMES as readonly string[]).includes(x.name))) {
       statements.length = 0;
       // A valid argument for each, so the tool runs at all
       const given = Object.fromEntries(Object.entries(t.input).map(([k, a]) => [k, a.type === "integer" || a.type === "number" ? a.min : a.type === "enum" ? a.values[0] : false]));
