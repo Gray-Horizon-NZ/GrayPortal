@@ -8,6 +8,7 @@ import { CALL_RESULT_MAX } from "./protocol";
 import { probe as realProbe, TRY_TIMEOUT_MS, type Probe } from "./uptime";
 import { oneWorkingDayBefore } from "./watches";
 import { OPS_TOOLS } from "./tools-ops";
+import { DETAIL_TOOLS } from "./tools-detail";
 
 // Investigation tools for Vigil (SOURCE-PROTOCOL.md 6a and 6b, ADR-0016,
 // THREAT-MODEL C-113 to C-116). Each helps with findings about named watches
@@ -49,6 +50,7 @@ const ago = (m: number | null) => (m === null ? "never" : m < 120 ? `${m} minute
 
 export const TOOLS: readonly ToolDef[] = [
   ...OPS_TOOLS,
+  ...DETAIL_TOOLS,
   {
     name: "overdue_invoices_summary",
     description: "Counts unpaid invoices past their due date in bands of how late they are, with the amount owing in each band, and when Xero was last read.",
