@@ -322,3 +322,54 @@ export async function createMeetingEvent(input: {
     return { status: "failed", error: err instanceof Error ? err.message : "Google Calendar error" };
   }
 }
+
+export type MeetingBooking =
+  | { status: "booked"; eventId: string; meetLink: string | null }
+  | { status: "busy" }
+  | { status: "not_connected" };
+
+/**
+ * Books a calendar event with a Google Meet link and emails the attendee an invite (Vigil
+ * ADR-0033). Checks the owner's primary calendar for a clash first and books nothing if the
+ * time is taken. Throws on a Google error: the caller turns that into a plain message.
+ * `requestId` makes a retry of the same booking reuse one Meet conference.
+ */
+export async function createMeetingWithMeet(opts: {
+  title: string;
+  description: string;
+  startIso: string;
+  endIso: string;
+  timeZone: string;
+  attendee: { email: string; displayName: string };
+  requestId: string;
+}): Promise<MeetingBooking> {
+  const auth = await authedClient();
+  if (!auth) return { status: "not_connected" };
+  const calendar = google.calendar({ version: "v3", auth });
+
+  const fb = await calendar.freebusy.query(
+    { requestBody: { timeMin: opts.startIso, timeMax: opts.endIso, items: [{ id: "primary" }] } },
+    { timeout: GOOGLE_REQUEST_TIMEOUT_MS },
+  );
+  if ((fb.data.calendars?.primary?.busy ?? []).length) return { status: "busy" };
+
+  const { data } = await calendar.events.insert(
+    {
+      calendarId: "primary",
+      conferenceDataVersion: 1,
+      sendUpdates: "all",
+      requestBody: {
+        summary: opts.title,
+        description: opts.description,
+        start: { dateTime: opts.startIso, timeZone: opts.timeZone },
+        end: { dateTime: opts.endIso, timeZone: opts.timeZone },
+        attendees: [{ email: opts.attendee.email, displayName: opts.attendee.displayName }],
+        conferenceData: { createRequest: { requestId: opts.requestId, conferenceSolutionKey: { type: "hangoutsMeet" } } },
+        guestsCanInviteOthers: false,
+      },
+    },
+    { timeout: GOOGLE_REQUEST_TIMEOUT_MS },
+  );
+  if (!data.id) throw new Error("Google did not return an event id");
+  return { status: "booked", eventId: data.id, meetLink: data.hangoutLink ?? null };
+}
