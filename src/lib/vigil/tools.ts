@@ -21,7 +21,12 @@ import { DETAIL_TOOLS } from "./tools-detail";
 export type ToolArgument =
   | { type: "integer" | "number"; min?: number; max?: number }
   | { type: "boolean" }
-  | { type: "enum"; values: string[] };
+  | { type: "enum"; values: string[] }
+  /** Free-form kinds, used by actions only (ADR-0033). Each is checked in full by `valueFits` below. */
+  | { type: "email" }
+  | { type: "name" }
+  /** New Zealand local time, "YYYY-MM-DDTHH:mm" */
+  | { type: "datetime" };
 
 type Common = {
   /** snake_case, unique */
@@ -185,11 +190,15 @@ export function published(t: ToolDef) {
 }
 
 /** Everything wrong with one declaration. Empty when it's valid (checked by the test suite). */
-export function validateTool(t: ToolDef, knownWatchIds: ReadonlySet<string>): string[] {
+export function validateTool(
+  t: Pick<ToolDef, "name" | "description" | "watchIds" | "input">, knownWatchIds: ReadonlySet<string>,
+  /** For an action (ADR-0033): it may stand apart from any watch, and may take the typed free-form arguments */
+  asAction = false,
+): string[] {
   const problems: string[] = [];
   if (!NAME.test(t.name) || t.name.length > 60) problems.push(`name "${t.name}" must be snake_case, up to 60 characters`);
   if (t.description.length < 20 || t.description.length > 300 || /[\u0000-\u001f]/.test(t.description)) problems.push("description must be 20 to 300 characters on one line");
-  if (!t.watchIds.length || t.watchIds.length > 20) problems.push("needs 1 to 20 watch ids");
+  if ((!asAction && !t.watchIds.length) || t.watchIds.length > 20) problems.push(asAction ? "needs 0 to 20 watch ids" : "needs 1 to 20 watch ids");
   for (const id of t.watchIds) {
     if (!WATCH_ID.test(id)) problems.push(`watch id "${id}" isn't kebab-case`);
     else if (!knownWatchIds.has(id)) problems.push(`watch id "${id}" doesn't exist`);
@@ -198,7 +207,8 @@ export function validateTool(t: ToolDef, knownWatchIds: ReadonlySet<string>): st
   for (const [n, a] of Object.entries(t.input)) {
     if (!ARG_NAME.test(n) || n.length > 40) problems.push(`argument "${n}" has a bad name`);
     if (/workspace|tenant/i.test(n)) problems.push(`argument "${n}" would let a caller choose a workspace`);
-    if (!["integer", "number", "boolean", "enum"].includes((a as { type: string }).type)) problems.push(`argument "${n}" must be integer, number, boolean or enum`);
+    const kinds = asAction ? ["integer", "number", "boolean", "enum", "email", "name", "datetime"] : ["integer", "number", "boolean", "enum"];
+    if (!kinds.includes((a as { type: string }).type)) problems.push(`argument "${n}" must be ${asAction ? "integer, number, boolean, enum, email, name or datetime" : "integer, number, boolean or enum"}`);
     if (a.type === "enum" && (!a.values.length || a.values.length > 20 || a.values.some((v) => !/^[a-z0-9_-]{1,40}$/.test(v)))) problems.push(`argument "${n}" has bad enum values`);
     if ((a.type === "integer" || a.type === "number") && (a.min === undefined || a.max === undefined)) problems.push(`argument "${n}" needs a min and a max`);
   }
@@ -215,6 +225,7 @@ export function argumentsValid(spec: Record<string, ToolArgument>, given: unknow
     if (!a) return false;
     if (a.type === "boolean") return typeof v === "boolean";
     if (a.type === "enum") return typeof v === "string" && a.values.includes(v);
+    if (a.type === "email" || a.type === "name" || a.type === "datetime") return false; // actions only: a read-only tool never takes free text
     if (typeof v !== "number" || !Number.isFinite(v) || (a.type === "integer" && !Number.isInteger(v))) return false;
     return (a.min === undefined || v >= a.min) && (a.max === undefined || v <= a.max);
   });

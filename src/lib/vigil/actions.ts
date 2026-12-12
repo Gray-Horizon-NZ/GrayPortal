@@ -6,6 +6,7 @@ import type { ToolArgument } from "./tools";
 import { WATCHES } from "./watches";
 import { sendInvoiceReminders } from "./actions-reminders";
 import { draftRepliesToWaitingEmails } from "./actions-drafts";
+import { scheduleMeeting, valueFits } from "./actions-meetings";
 
 // What Vigil may ask GrayPortal to do (Vigil SOURCE-PROTOCOL 6c and 6d, ADR-0019, ADR-0031).
 //
@@ -80,6 +81,14 @@ export const ACTIONS: readonly ActionDef[] = [
     run: (tx) => draftRepliesToWaitingEmails(tx),
     timeoutMs: 60_000,
   },
+  {
+    name: "schedule_meeting",
+    description: "Books a Google Calendar event with a Google Meet link on the owner's calendar and invites one person by email. The title is fixed; nothing is booked if the time clashes.",
+    watchIds: [],
+    input: { name: { type: "name" }, email: { type: "email" }, start: { type: "datetime" }, minutes: { type: "enum", values: ["15", "30", "60"] } },
+    run: (_tx, input) => scheduleMeeting(input),
+    timeoutMs: 30_000,
+  },
 ];
 
 /** The owner's switch. Read straight from the row, so anything odd can only mean "off". */
@@ -101,7 +110,7 @@ export function inputMatches(a: ActionDef, input: unknown): input is Record<stri
   if (given.length !== spec.length) return false;
   return given.every(([k, v]) => {
     const arg = Object.hasOwn(a.input, k) ? a.input[k] : undefined;
-    return !!arg && arg.type === "enum" && typeof v === "string" && arg.values.includes(v);
+    return !!arg && valueFits(arg, v);
   });
 }
 

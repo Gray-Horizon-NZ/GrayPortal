@@ -59,7 +59,7 @@ describe("what is published (6c)", () => {
   it("nothing while the owner's switch is off, and the one action when it is on", () => {
     expect(publishedActionList(false)).toEqual([]);
     const on = publishedActionList(true);
-    expect(on.map((a) => a.name)).toEqual(["add_followup_task", "send_invoice_reminders", "draft_replies_to_waiting_emails"]);
+    expect(on.map((a) => a.name)).toEqual(["add_followup_task", "send_invoice_reminders", "draft_replies_to_waiting_emails", "schedule_meeting"]);
     expect(on[0]!.input).toEqual({ watchId: { type: "enum", values: [...FOLLOWUP_WATCHES] } });
   });
 
@@ -67,7 +67,7 @@ describe("what is published (6c)", () => {
     const known = new Set(WATCHES.map((w) => w.id));
     for (const id of FOLLOWUP_WATCHES) expect(known.has(id), id).toBe(true);
     for (const a of ACTIONS) {
-      expect(validateTool({ ...a, database: true, run: async () => "" } as never, known), a.name).toEqual([]);
+      expect(validateTool(a, known, true), a.name).toEqual([]);
     }
     expect(FOLLOWUP_WATCHES.length).toBeLessThanOrEqual(20);
   });
