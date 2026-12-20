@@ -18,7 +18,8 @@ permissions:
 
 jobs:
   preview:
-    if: github.event.action != 'closed'
+    # Dependabot PRs get CI but no preview backend (nobody opens them; 20 Dec 2026)
+    if: github.event.action != 'closed' && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
