@@ -1,10 +1,14 @@
+# Monthly, grouped, capped: each Dependabot PR (and each rebase) runs CI on billed
+# Actions minutes, so fewer, larger updates cost less (20 Dec 2026).
 version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 10
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    # no auto-rebase: each rebase of an open PR re-runs CI when main moves
+    rebase-strategy: "disabled"
     groups:
       firebase:
         patterns:
@@ -15,4 +19,5 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    rebase-strategy: "disabled"
