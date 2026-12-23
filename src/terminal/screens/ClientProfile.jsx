@@ -152,9 +152,9 @@ function OverviewTab({ c, x }) {
         {x.companyId && (
           <Panel title="Company details" icon={Building2}>
             <p className="muted small" style={{ marginBottom: 12 }}>Normally filled in by the client during onboarding — editable here if it needs correcting.</p>
-            <KV rows={[["Business name", x.companyName]]} />
             <form action={updateCompanyDetailsAction.bind(null, x.companyId, c.id)}>
               <div className="form-grid" style={{ marginTop: 10 }}>
+                <label className="field"><span>Business name</span><input className="input priv" name="name" required defaultValue={x.companyName || ""} /></label>
                 {fields.map(([label, name, v]) => (
                   <label key={name} className="field"><span>{label}</span><input className="input priv" name={name} type={name === "mainEmail" ? "email" : "text"} defaultValue={v || ""} /></label>
                 ))}

@@ -431,7 +431,9 @@ export async function deleteDocumentAction(id: string, clientId: string) {
 }
 
 export async function updateCompanyDetailsAction(companyId: string, clientId: string, formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
   await updateCompany(companyId, {
+    ...(name ? { name } : {}),
     mainEmail: String(formData.get("mainEmail") ?? ""),
     phone: String(formData.get("phone") ?? ""),
     mainContactPosition: String(formData.get("mainContactPosition") ?? ""),
