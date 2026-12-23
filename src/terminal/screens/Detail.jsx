@@ -14,7 +14,7 @@ import { TODAY, money, fmtDate, PIPELINES, WON_STAGES, pipelineOf, stagesOf, POR
 import { PageHead, Panel, KV, Priv, Badge, Toggle, Empty, Modal, Stat, Seg, go } from "../ui";
 import { TaskRow } from "./Tasks";
 import { stripHtmlToText } from "@/lib/email/text";
-import { changePipelineAction, changeStageAction, deleteDealAction, logDealActivityAction, sendDealEmailAction } from "@/app/(app)/deals/actions";
+import { changePipelineAction, changeStageAction, updateDealDetailsAction, deleteDealAction, logDealActivityAction, sendDealEmailAction } from "@/app/(app)/deals/actions";
 import { createDealAction } from "@/app/(app)/deals/actions";
 import { createContactAction, deleteCompanyAction } from "@/app/(app)/companies/actions";
 import { logContactActivityAction, sendContactEmailAction } from "@/app/(app)/contacts/actions";
@@ -128,6 +128,7 @@ export function DealDetail() {
         ) : (
           <button className="btn btn-danger" onClick={() => setConfirm(true)}><Trash2 size={13} /> Remove deal</button>
         )}
+        <button className="btn" onClick={() => setOpen("edit")}>Edit</button>
         <button className="btn btn-primary" onClick={() => setOpen("stage")}>Change stage</button>
       </PageHead>
       <Flash items={flash} />
@@ -180,6 +181,14 @@ export function DealDetail() {
         </Panel>
       </div>
 
+      <Modal open={open === "edit"} onClose={close} title="Edit deal">
+        <form className="stack" style={{ gap: 10 }} action={async (fd) => { await updateDealDetailsAction(d.id, d.companyId ?? null, fd); close(); }}>
+          <label className="field"><span>Business name</span><input className="input" name="companyName" required defaultValue={d.company} /></label>
+          <label className="field"><span>Next action</span><input className="input" name="nextAction" required defaultValue={d.nextAction || ""} /></label>
+          <label className="field"><span>Next action date</span><input className="input" name="nextActionDate" type="date" required defaultValue={d.next ? String(d.next).slice(0, 10) : TODAY} /></label>
+          <button className="btn btn-primary" type="submit" style={{ alignSelf: "flex-start" }}>Save</button>
+        </form>
+      </Modal>
       <Modal open={open === "stage"} onClose={close} title="Change stage">
         <div className="field">
           <span>Pipeline</span>
