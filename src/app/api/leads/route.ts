@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createLead, LeadInput } from "@/lib/dal/leads";
+import { spamReason, turnstileOk } from "@/lib/spam";
+import { clientIpFrom } from "@/lib/clientIp";
 
 // Public, unauthenticated intake for the Gray Horizon website's inquiry
 // form (Phase 11 brief) — proxy.ts's TRULY_PUBLIC_EXACT_PATHS lets this
@@ -27,9 +29,25 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Cloudflare Turnstile — only enforced once TURNSTILE_SECRET is set and
+  // the website form sends its token as `cf-turnstile-response`.
+  if (!(await turnstileOk(body["cf-turnstile-response"], clientIpFrom(request.headers.get("x-forwarded-for")) ?? undefined))) {
+    return NextResponse.json({ error: "Verification failed" }, { status: 400 });
+  }
+
   const parsed = LeadInput.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid submission" }, { status: 400 });
+  }
+
+  // Content screen. Same answer as a real success so a bot learns nothing.
+  const reason = spamReason({
+    name: `${parsed.data.firstName} ${parsed.data.lastName}`, business: parsed.data.companyName,
+    email: parsed.data.email, message: parsed.data.message,
+  });
+  if (reason) {
+    console.warn(`Lead dropped as spam (${reason})`);
+    return NextResponse.json({ ok: true });
   }
 
   try {

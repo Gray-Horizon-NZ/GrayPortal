@@ -1,7 +1,8 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createDeal, changeDealStage, changeDealPipeline, softDeleteDeal, type DealInputT } from "@/lib/dal/deals";
+import { createDeal, changeDealStage, changeDealPipeline, softDeleteDeal, updateDeal, type DealInputT } from "@/lib/dal/deals";
+import { updateCompany } from "@/lib/dal/companies";
 import { logActivity } from "@/lib/dal/activities";
 import { sendEmail } from "@/lib/dal/emails";
 import { createTask } from "@/lib/dal/tasks";
@@ -45,6 +46,17 @@ export async function changeStageAction(dealId: string, formData: FormData) {
   const stage = String(formData.get("stage")) as Stage;
   const closeReason = String(formData.get("closeReason") ?? "") || undefined;
   await changeDealStage(dealId, stage, closeReason);
+  revalidatePath(`/deals/${dealId}`);
+  revalidatePath("/pipeline");
+}
+
+/** Edit a deal's next action and date, and its company's name (the deal page's Edit button). */
+export async function updateDealDetailsAction(dealId: string, companyId: string | null, formData: FormData) {
+  const nextAction = String(formData.get("nextAction") ?? "").trim();
+  const nextActionDate = String(formData.get("nextActionDate") ?? "").trim();
+  const name = String(formData.get("companyName") ?? "").trim();
+  if (nextAction && nextActionDate) await updateDeal(dealId, { nextAction, nextActionDate });
+  if (companyId && name) await updateCompany(companyId, { name });
   revalidatePath(`/deals/${dealId}`);
   revalidatePath("/pipeline");
 }

@@ -8,6 +8,7 @@ import { nzDaysFromToday } from "@/lib/date";
 import { sendGmail } from "@/lib/google/gmailAdapter";
 import { websiteAcknowledgment } from "./leads";
 import { wrapEmailHtml } from "@/lib/email/chrome";
+import { spamReason } from "@/lib/spam";
 import { z } from "zod";
 
 // GrayPortal's end of the Osseus → GrayPortal link (BUILD-PLAN P1, 21 Nov;
@@ -268,6 +269,12 @@ const OPEN_SOFTWARE: Stage[] = PIPELINES.software.flow.filter((s) => !PIPELINES.
 
 async function intake(tx: Tx, lead: Lead, after: (() => Promise<unknown>)[], emails: SentNote[]): Promise<Record<string, unknown>> {
   const email = lead.email.toLowerCase();
+  // Junk that got past Osseus's own trap: no deal, no alert, no email. Answered as a success so the sender learns nothing
+  const spam = spamReason({ name: lead.name, business: lead.business, email: lead.email, message: lead.message });
+  if (spam) {
+    console.warn(`Osseus lead dropped as spam (${spam})`);
+    return { ok: true, spam: true };
+  }
   // One at a time per person, so a retry racing the first try can't make two deals
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`osseus-lead:${email}`}))`);
 
